@@ -25,3 +25,8 @@ jobs:
           hermes -z "Reply with exactly: HERMES IS CONNECTED" \
             --provider openrouter \
             --model openrouter/auto
+
+      - name: Check Hermes tools
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          hermes tools --summary
