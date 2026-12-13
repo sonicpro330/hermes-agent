@@ -1,5 +1,5 @@
 
-name: Hermes OpenRouter Test
+name: Hermes Free Model Test
 
 on:
   workflow_dispatch:
@@ -17,21 +17,21 @@ jobs:
         run: |
           curl -fsSL https://hermesagent.com/install.sh | bash
 
-      - name: Test OpenRouter connection
+      - name: Test OpenRouter Free Model
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          hermes -z "Reply with exactly: HERMES IS CONNECTED" \
+          hermes -z "Reply with exactly: HERMES FREE MODEL WORKS" \
             --provider openrouter \
-            --model openrouter/auto
+            --model openrouter/free
 
-      - name: Test browser automation
+      - name: Test Browser Automation
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          hermes -z "Use your browser tool to visit https://example.com. Read the page title and main heading, then report both. Actually use the browser; do not guess." \
+          hermes -z "Use your browser tool to visit https://example.com. Report the page title and main heading. Do not guess." \
             --provider openrouter \
-            --model openrouter/auto \
+            --model openrouter/free \
             --toolsets browser,terminal
