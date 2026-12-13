@@ -1,5 +1,5 @@
 
-name: Hermes Cloud Test
+name: Hermes OpenRouter Test
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 jobs:
-  install-test:
+  test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -17,8 +17,11 @@ jobs:
         run: |
           curl -fsSL https://hermesagent.com/install.sh | bash
 
-      - name: Verify Hermes installation
+      - name: Test OpenRouter connection
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          hermes --version
-          hermes --help
+          hermes -z "Reply with exactly: HERMES IS CONNECTED" \
+            --provider openrouter \
+            --model openrouter/auto
