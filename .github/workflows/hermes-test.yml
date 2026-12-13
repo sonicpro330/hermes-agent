@@ -1,5 +1,5 @@
 
-name: Hermes Free Model Test
+name: Hermes Memory Test
 
 on:
   workflow_dispatch:
@@ -30,18 +30,12 @@ jobs:
           HERMES_STATE_KEY: ${{ secrets.HERMES_STATE_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "$HERMES_STATE_KEY" ]; then
-            echo "Missing HERMES_STATE_KEY secret"
-            exit 1
-          fi
-
           if [ -f hermes-state.enc ]; then
             gpg --batch --yes --pinentry-mode loopback \
               --passphrase "$HERMES_STATE_KEY" \
               --decrypt \
               --output "$RUNNER_TEMP/hermes-state.tar.gz" \
               hermes-state.enc
-
             mkdir -p "$HOME/.hermes"
             tar -xzf "$RUNNER_TEMP/hermes-state.tar.gz" \
               -C "$HOME/.hermes"
@@ -50,41 +44,39 @@ jobs:
             echo "No previous backup. Starting fresh."
           fi
 
-      - name: Test OpenRouter Free Model
+      - name: Save memory test phrase
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          hermes -z "Reply with exactly: HERMES FREE MODEL WORKS" \
-            --provider openrouter \
-            --model openrouter/free
-
-      - name: Test Browser Automation
-        env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          hermes -z "Use your browser tool to visit https://example.com. Report the page title and main heading. Do not guess." \
+          hermes -z "Use your memory tool to save this exact test phrase as an agent memory: ORBIT-7429. Do not merely claim to save it; actually call the memory tool." \
             --provider openrouter \
             --model openrouter/free \
-            --toolsets browser,terminal
+            --toolsets memory
 
-      - name: Encrypt and prepare Hermes backup
+      - name: Verify memory file
+        run: |
+          set -euo pipefail
+          if grep -q "ORBIT-7429" "$HOME/.hermes/memories/MEMORY.md"; then
+            echo "MEMORY WRITE VERIFIED"
+          else
+            echo "Memory phrase was not found in MEMORY.md"
+            exit 1
+          fi
+
+      - name: Encrypt Hermes backup
         if: always()
         env:
           HERMES_STATE_KEY: ${{ secrets.HERMES_STATE_KEY }}
         run: |
           set -euo pipefail
           umask 077
-
           mkdir -p "$RUNNER_TEMP/hermes-state/memories"
 
           if [ -f "$HOME/.hermes/state.db" ]; then
-            python3 - "$HOME/.hermes/state.db" \
-              "$RUNNER_TEMP/hermes-state/state.db" <<'PY'
+            python3 - "$HOME/.hermes/state.db" "$RUNNER_TEMP/hermes-state/state.db" <<'PY'
           import sqlite3
           import sys
-
           source = sqlite3.connect(sys.argv[1])
           destination = sqlite3.connect(sys.argv[2])
           source.backup(destination)
@@ -94,8 +86,7 @@ jobs:
           fi
 
           if [ -d "$HOME/.hermes/memories" ]; then
-            cp -a "$HOME/.hermes/memories/." \
-              "$RUNNER_TEMP/hermes-state/memories/"
+            cp -a "$HOME/.hermes/memories/." "$RUNNER_TEMP/hermes-state/memories/"
           fi
 
           tar -czf "$RUNNER_TEMP/hermes-state.tar.gz" \
@@ -107,4 +98,4 @@ jobs:
             --output hermes-state.enc \
             "$RUNNER_TEMP/hermes-state.tar.gz"
 
-          echo "Encrypted Hermes backup prepared."
+          echo "Encrypted backup prepared."
