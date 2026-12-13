@@ -13,9 +13,42 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      - name: Restore encrypted Hermes state
+        uses: actions/cache@v4
+        with:
+          path: hermes-state.enc
+          key: hermes-state-${{ github.run_id }}
+          restore-keys: |
+            hermes-state-
+
       - name: Install Hermes Agent
         run: |
           curl -fsSL https://hermesagent.com/install.sh | bash
+
+      - name: Restore Hermes memory
+        env:
+          HERMES_STATE_KEY: ${{ secrets.HERMES_STATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$HERMES_STATE_KEY" ]; then
+            echo "Missing HERMES_STATE_KEY secret"
+            exit 1
+          fi
+
+          if [ -f hermes-state.enc ]; then
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "$HERMES_STATE_KEY" \
+              --decrypt \
+              --output "$RUNNER_TEMP/hermes-state.tar.gz" \
+              hermes-state.enc
+
+            mkdir -p "$HOME/.hermes"
+            tar -xzf "$RUNNER_TEMP/hermes-state.tar.gz" \
+              -C "$HOME/.hermes"
+            echo "Previous Hermes state restored."
+          else
+            echo "No previous backup. Starting fresh."
+          fi
 
       - name: Test OpenRouter Free Model
         env:
@@ -35,3 +68,43 @@ jobs:
             --provider openrouter \
             --model openrouter/free \
             --toolsets browser,terminal
+
+      - name: Encrypt and prepare Hermes backup
+        if: always()
+        env:
+          HERMES_STATE_KEY: ${{ secrets.HERMES_STATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          mkdir -p "$RUNNER_TEMP/hermes-state/memories"
+
+          if [ -f "$HOME/.hermes/state.db" ]; then
+            python3 - "$HOME/.hermes/state.db" \
+              "$RUNNER_TEMP/hermes-state/state.db" <<'PY'
+          import sqlite3
+          import sys
+
+          source = sqlite3.connect(sys.argv[1])
+          destination = sqlite3.connect(sys.argv[2])
+          source.backup(destination)
+          destination.close()
+          source.close()
+          PY
+          fi
+
+          if [ -d "$HOME/.hermes/memories" ]; then
+            cp -a "$HOME/.hermes/memories/." \
+              "$RUNNER_TEMP/hermes-state/memories/"
+          fi
+
+          tar -czf "$RUNNER_TEMP/hermes-state.tar.gz" \
+            -C "$RUNNER_TEMP/hermes-state" .
+
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase "$HERMES_STATE_KEY" \
+            --symmetric --cipher-algo AES256 \
+            --output hermes-state.enc \
+            "$RUNNER_TEMP/hermes-state.tar.gz"
+
+          echo "Encrypted Hermes backup prepared."
