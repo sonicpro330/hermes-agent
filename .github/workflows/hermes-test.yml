@@ -26,4 +26,12 @@ jobs:
             --provider openrouter \
             --model openrouter/auto
 
-    
+      - name: Test browser automation
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          hermes -z "Use your browser tool to visit https://example.com. Read the page title and main heading, then report both. Actually use the browser; do not guess." \
+            --provider openrouter \
+            --model openrouter/auto \
+            --toolsets browser,terminal
