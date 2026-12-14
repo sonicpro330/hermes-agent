@@ -1,0 +1,42 @@
+
+name: Hermes Discord Connection Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  discord-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Install Hermes Agent
+        run: |
+          curl -fsSL https://hermesagent.com/install.sh | bash
+
+      - name: Start Discord Gateway
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_ALLOWED_USERS: ${{ secrets.DISCORD_ALLOWED_USERS }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          HERMES_INFERENCE_PROVIDER: openrouter
+          HERMES_MODEL: openrouter/free
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+
+          echo "Starting Hermes Discord gateway..."
+
+          set +e
+          timeout --signal=INT --kill-after=30s 10m hermes gateway
+          status=$?
+          set -e
+
+          if [ "$status" -eq 124 ] || [ "$status" -eq 130 ]; then
+            echo "Discord connection test window ended."
+          else
+            exit "$status"
+          fi
