@@ -1,42 +1,101 @@
 
-name: Hermes Discord Connection Test
+name: Hermes Discord Worker
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "0 */6 * * *"
 
 permissions:
   contents: read
 
+concurrency:
+  group: hermes-discord-worker
+  cancel-in-progress: false
+
 jobs:
-  discord-test:
+  discord-worker:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 350
 
     steps:
+      - name: Restore previous encrypted Hermes state
+        uses: actions/cache@v4
+        with:
+          path: hermes-discord-state.enc
+          key: hermes-discord-state-${{ github.run_id }}
+          restore-keys: |
+            hermes-discord-state-
+
       - name: Install Hermes Agent
         run: |
           curl -fsSL https://hermesagent.com/install.sh | bash
 
-      - name: Start Discord Gateway
+      - name: Restore Hermes state
         env:
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          DISCORD_ALLOWED_USERS: ${{ secrets.DISCORD_ALLOWED_USERS }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          HERMES_INFERENCE_PROVIDER: openrouter
-          HERMES_MODEL: openrouter/free
+          HERMES_STATE_KEY: ${{ secrets.HERMES_STATE_KEY }}
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
 
-          echo "Starting Hermes Discord gateway..."
+          if [ -f hermes-discord-state.enc ]; then
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "$HERMES_STATE_KEY" \
+              --decrypt \
+              --output "$RUNNER_TEMP/hermes-state.tar.gz" \
+              hermes-discord-state.enc
+
+            tar -xzf "$RUNNER_TEMP/hermes-state.tar.gz" \
+              -C "$HOME"
+
+            echo "Previous Hermes state restored."
+          else
+            echo "No previous Discord worker backup. Starting fresh."
+          fi
+
+      - name: Run Hermes Discord Gateway
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_ALLOWED_USERS: ${{ secrets.DISCORD_ALLOWED_USERS }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+
+          echo "Hermes Discord worker is starting."
 
           set +e
-          timeout --signal=INT --kill-after=30s 10m hermes gateway
+          timeout --signal=INT --kill-after=60s 295m hermes gateway
           status=$?
           set -e
 
-          if [ "$status" -eq 124 ] || [ "$status" -eq 130 ]; then
-            echo "Discord connection test window ended."
+          if [ "$status" -eq 124 ] || [ "$status" -eq 130 ] || [ "$status" -eq 0 ]; then
+            echo "Gateway session ended. Preparing state backup."
           else
+            echo "Gateway exited unexpectedly with status $status"
             exit "$status"
           fi
+
+      - name: Encrypt Hermes state backup
+        if: always()
+        env:
+          HERMES_STATE_KEY: ${{ secrets.HERMES_STATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          if [ ! -d "$HOME/.hermes" ]; then
+            echo "Hermes state directory not found."
+            exit 1
+          fi
+
+          tar -czf "$RUNNER_TEMP/hermes-state.tar.gz" \
+            -C "$HOME" .hermes
+
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase "$HERMES_STATE_KEY" \
+            --symmetric --cipher-algo AES256 \
+            --output hermes-discord-state.enc \
+            "$RUNNER_TEMP/hermes-state.tar.gz"
+
+          echo "Encrypted Hermes state backup prepared."
